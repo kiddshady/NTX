@@ -204,8 +204,14 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
         className="ntx-palette"
         role="dialog"
         aria-label="Command palette"
-        // Un click adentro del panel no debe llegar al scrim y cerrarlo.
-        onMouseDown={(event) => event.stopPropagation()}
+        // Un click adentro del panel no debe llegar al scrim y cerrarlo. Ni
+        // sacarle el teclado al campo: tocar el pie dejaba Escape sin efecto.
+        onMouseDown={(event) => {
+          event.stopPropagation()
+          if (event.target !== input.current) event.preventDefault()
+        }}
+        // Acá y no en el campo: con Tab el foco pasa a los comandos.
+        onKeyDown={onKeyDown}
       >
         <div className="ntx-palette__field">
           <Icon name="search" size={14} strokeWidth={1.8} />
@@ -216,8 +222,11 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
             placeholder="Search for a command…"
             spellCheck={false}
             autoComplete="off"
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={onKeyDown}
+            onChange={(event) => {
+              setQuery(event.target.value)
+              // Otra búsqueda, otra lista: Enter corre la primera.
+              setSelected(0)
+            }}
           />
         </div>
 
@@ -234,7 +243,10 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
               data-id={command.id}
               className="ntx-command"
               data-selected={index === selected}
-              onMouseEnter={() => setSelected(index)}
+              // Move y no enter: al filtrar, las filas se corren debajo de un
+              // mouse quieto, y eso también cuenta como entrar.
+              onMouseMove={() => setSelected(index)}
+              onFocus={() => setSelected(index)}
               onClick={() => runAt(index)}
             >
               <span className="ntx-command__icon">

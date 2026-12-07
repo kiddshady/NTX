@@ -51,7 +51,34 @@ export function TooltipLayer(): JSX.Element | null {
       unmountTimer.current = null
     }
 
+    // Lo que dispara el tooltip se puede ir con el puntero quieto encima (un
+    // modal que se cierra, una pestaña que se pliega), y un nodo que sale del
+    // DOM no avisa con un mouseout: el tooltip quedaba flotando solo. Se lo mira
+    // únicamente mientras hay uno abierto o por abrir.
+    let anchor: HTMLElement | null = null
+    // Si el que se ve es el de `anchor`: mientras corre la demora, el montado
+    // todavía puede ser el anterior.
+    let showing = false
+    const watcher = new MutationObserver(() => {
+      const label = anchor?.dataset.tip
+      if (!anchor?.isConnected || !label || anchor.closest('[data-closing="true"]')) hide()
+      else if (showing) setTip((shown) => (shown && shown.label !== label ? { ...shown, label } : shown))
+    })
+    const watch = (target: HTMLElement): void => {
+      watcher.disconnect()
+      anchor = target
+      showing = false
+      watcher.observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['data-closing', 'data-tip']
+      })
+    }
+
     const hide = (): void => {
+      watcher.disconnect()
+      anchor = null
       cancelTimers()
       setOpen(false)
       // Se desmonta recién cuando terminó el fade de salida. Sacarlo ya lo haría
@@ -74,16 +101,17 @@ export function TooltipLayer(): JSX.Element | null {
 
     const onOver = (event: MouseEvent): void => {
       const target = tipOf(event.target)
-      const label = target?.dataset.tip
-      if (!label) return
+      if (!target?.dataset.tip || target.closest('[data-closing="true"]')) return
       // Viene de adentro del mismo elemento: no es una entrada nueva.
       if (tipOf(event.relatedTarget) === target) return
 
       cancelTimers()
+      watch(target)
       openTimer.current = window.setTimeout(() => {
-        const box = target!.getBoundingClientRect()
+        showing = true
+        const box = target.getBoundingClientRect()
         setTip({
-          label,
+          label: target.dataset.tip ?? '',
           centerX: box.left + box.width / 2,
           anchorTop: box.top,
           anchorBottom: box.bottom,
@@ -101,16 +129,19 @@ export function TooltipLayer(): JSX.Element | null {
     document.addEventListener('mousemove', onMove)
     document.addEventListener('mouseover', onOver)
     document.addEventListener('mouseout', onOut)
-    // Un click o perder el foco dejan el tooltip flotando sobre algo que ya no está.
-    document.addEventListener('mousedown', hide)
+    // Un click o perder el foco dejan el tooltip flotando sobre algo que ya no
+    // está. En captura: los modales frenan el mousedown para no cerrarse solos, y
+    // burbujeando no llegaba hasta acá.
+    document.addEventListener('mousedown', hide, true)
     window.addEventListener('blur', hide)
 
     return () => {
+      watcher.disconnect()
       cancelTimers()
       document.removeEventListener('mousemove', onMove)
       document.removeEventListener('mouseover', onOver)
       document.removeEventListener('mouseout', onOut)
-      document.removeEventListener('mousedown', hide)
+      document.removeEventListener('mousedown', hide, true)
       window.removeEventListener('blur', hide)
     }
   }, [])

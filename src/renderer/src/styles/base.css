@@ -2029,6 +2029,13 @@ button {
   overflow: hidden;
 }
 
+/* Con la barra justa ceden la ruta y la rama, que tienen su elipsis: cpu, mem y
+   el contador del comando no se cortan. */
+.ntx-status__stat,
+.ntx-status__run {
+  flex-shrink: 0;
+}
+
 /* El contador del comando se funde por COLOR, no por opacidad. Con opacity
    el chip anima en una capa propia, y ahí el texto pierde el ClearType: entra
    en grises y al terminar vuelve a la franja de color de golpe, que se ve como

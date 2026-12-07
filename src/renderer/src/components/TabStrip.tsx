@@ -94,6 +94,14 @@ export function TabStrip({
   }
 
   useLayoutEffect(() => {
+    // La shell que se estaba arrastrando terminó: su pestaña ya no existe y el
+    // pointerup no llega. Las demás quedaban corridas, haciéndole lugar.
+    const current = drag.current
+    if (current && !panes.some((pane) => pane.id === current.id)) {
+      drag.current = null
+      if (strip.current) delete strip.current.dataset.dragging
+      for (const element of tabs.current.values()) element.style.transform = ''
+    }
     if (flipFrom.current.size > 0) settle()
   })
 

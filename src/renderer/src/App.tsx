@@ -203,6 +203,18 @@ function LiveStatusBar({
   return <StatusBar {...props} stats={peer ? (peerStats[peer] ?? { cpu: 0, mem: 0 }) : stats} />
 }
 
+/** Le devuelve el teclado a quien corresponde: la búsqueda si está abierta, y si
+ *  no la shell activa. Con un modal o la paleta abiertos es de ellos. */
+function returnKeyboard(): void {
+  if (document.querySelector('.ntx-scrim:not([data-closing="true"])')) return
+  const target =
+    document.querySelector<HTMLElement>('.ntx-search:not([data-closing="true"]) .ntx-search__input') ??
+    document.querySelector<HTMLElement>(
+      '.ntx-pane[data-focused="true"]:not([data-dead="true"]) .xterm-helper-textarea'
+    )
+  target?.focus({ preventScroll: true })
+}
+
 export function App(): JSX.Element {
   const [profiles, setProfiles] = useState<ShellProfile[]>([])
   const [panes, setPanes] = useState<PaneState[]>([])
@@ -356,6 +368,13 @@ export function App(): JSX.Element {
 
   const closeSearch = useCallback((): void => setSearch(null), [])
 
+  // Con la búsqueda abierta, el teclado que suelta un modal al cerrarse vuelve a
+  // su campo. El de las terminales lo maneja cada panel (keyboardFocus).
+  const overlayOpen = paletteOpen || aboutOpen || updatePromptOpen || machinesOpen || helpOpen
+  useEffect(() => {
+    if (!overlayOpen) document.querySelector<HTMLElement>('.ntx-search__input')?.focus()
+  }, [overlayOpen])
+
   // La barra es del panel donde se abrió. Si el foco se va a otro (Ctrl 1–3,
   // Ctrl+Tab, un click), se cierra: abierta allá, con sus resaltados, mientras
   // el teclado ya está en otra shell, Escape le llegaba a la shell nueva.
@@ -451,6 +470,9 @@ export function App(): JSX.Element {
   }, [panes])
 
   const closePane = useCallback((paneId: string): void => {
+    // Ya se está yendo: el exit de la shell que acabamos de matar también pasa
+    // por acá, y sacarla dos veces correría el foco dos lugares.
+    if (panesRef.current.find((pane) => pane.id === paneId)?.closing) return
     // Matamos el shell ya, pero el panel se va con su animación: sacarlo del DOM
     // en el mismo frame se siente como un crash, no como un cierre.
     window.ntx.kill(paneId)
@@ -557,7 +579,8 @@ export function App(): JSX.Element {
           for (const pane of scene) {
             await spawn(pane.profileId, pane.cwd, false).catch((error) => console.error('[ntx]', error))
           }
-          setFocused(Math.max(0, Math.min(saved?.focused ?? 0, scene.length - 1)))
+          // Contra las que abrieron de verdad, no contra las guardadas.
+          setFocused(Math.max(0, Math.min(saved?.focused ?? 0, accents.current.length - 1)))
         }
         restored.current = true
       }
@@ -626,7 +649,9 @@ export function App(): JSX.Element {
     // el evento de arriba.
     window.ntx.reportCwd(paneId, cwd)
     setPanes((previous) =>
-      previous.map((pane) => (pane.id === paneId ? { ...pane, cwd } : pane))
+      previous.some((pane) => pane.id === paneId && pane.cwd !== cwd)
+        ? previous.map((pane) => (pane.id === paneId ? { ...pane, cwd } : pane))
+        : previous
     )
   }, [])
 
@@ -821,9 +846,10 @@ export function App(): JSX.Element {
 
       if (key >= '1' && key <= String(MAX_PANES)) {
         const index = Number(key) - 1
-        if (index < panesRef.current.length) {
+        const pane = panesRef.current[index]
+        if (pane) {
           event.preventDefault()
-          setFocused(index)
+          if (!pane.closing) setFocused(index)
         }
       }
     }
@@ -872,20 +898,38 @@ export function App(): JSX.Element {
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [])
 
-  // Un click en un botón del chrome (la tab activa, maximizar, la cruz de otra
-  // tab) no se lleva el teclado: sin esto el foco quedaba en el botón, o en
-  // ningún lado si el botón se desmontaba, y lo que tipeabas después no iba a
-  // ninguna shell. Los botones de los overlays (modales, búsqueda) sí lo toman:
-  // ahí el teclado es de ellos.
+  // Un click en el chrome (un botón, la cabecera de la shell, la barra de abajo)
+  // no se lleva el teclado: sin esto el foco quedaba en el botón o en ningún
+  // lado, y lo que tipeabas después no iba a ninguna shell. Los overlays
+  // (modales, búsqueda) se manejan solos: ahí el teclado es de ellos.
+  //
+  // Lo copiable (la ruta, la rama, el PID) es la excepción: para seleccionarlo
+  // hay que soltar el teclado. Vuelve con un click que no seleccionó nada, o con
+  // la primera tecla: el foco se muda en el keydown y la letra ya cae en la shell.
   useEffect(() => {
     const onMouseDown = (event: MouseEvent): void => {
       const target = event.target instanceof Element ? event.target : null
-      if (!target?.closest('.ntx-chrome button')) return
-      if (target.closest('.ntx-scrim, .ntx-search')) return
+      if (!target?.closest('.ntx-chrome')) return
+      // El velo mismo sí: clickearlo cierra el modal y el teclado ya volvió a la
+      // shell; el default del click se lo sacaba de nuevo.
+      if (!target.matches('.ntx-scrim') && target.closest('.ntx-scrim, .ntx-search, .ntx-copyable')) return
       event.preventDefault()
     }
+    const onClick = (): void => {
+      if (document.activeElement === document.body && getSelection()?.isCollapsed !== false) returnKeyboard()
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.ctrlKey || event.altKey || event.metaKey || event.key === 'Shift') return
+      if (document.activeElement === document.body) returnKeyboard()
+    }
     window.addEventListener('mousedown', onMouseDown, true)
-    return () => window.removeEventListener('mousedown', onMouseDown, true)
+    window.addEventListener('click', onClick)
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => {
+      window.removeEventListener('mousedown', onMouseDown, true)
+      window.removeEventListener('click', onClick)
+      window.removeEventListener('keydown', onKeyDown, true)
+    }
   }, [])
 
   // --- Comandos --------------------------------------------------------------

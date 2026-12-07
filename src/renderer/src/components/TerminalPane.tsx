@@ -513,7 +513,11 @@ export function TerminalPane({
   // (La búsqueda abierta también apaga keyboardFocus, así que cerrarla devuelve
   // el teclado por este mismo camino.)
   useEffect(() => {
-    if (keyboardFocus && !dead) term.current?.focus()
+    if (!keyboardFocus) return
+    if (dead === null) term.current?.focus()
+    // Una shell muerta no toma el teclado, pero tampoco se lo deja a la que
+    // estabas mirando: lo tipeado al cambiar de pestaña iba a parar ahí.
+    else if (document.activeElement instanceof HTMLTextAreaElement) document.activeElement.blur()
   }, [keyboardFocus, dead])
 
   // Cerrada la búsqueda —da igual por qué puerta— se apagan los resaltados.
@@ -604,6 +608,7 @@ export function TerminalPane({
       data-pane={pane.id}
       data-focused={focused}
       data-closing={pane.closing}
+      data-dead={dead !== null}
       data-dropping={dropping}
       style={{ ['--accent' as string]: accent }}
       onMouseDown={onFocus}
@@ -632,7 +637,7 @@ export function TerminalPane({
           </span>
         )}
         <Swap className="ntx-pane__title" value={paneTitle(pane)} />
-        <Swap className="ntx-pane__pid ntx-copyable" value={dead === null ? `PID ${pane.pid}` : `exit ${dead}`} />
+        <Swap className="ntx-pane__pid ntx-copyable" value={dead !== null ? `exit ${dead}` : pane.pid ? `PID ${pane.pid}` : ''} />
       </header>
 
       {/* Siempre montado: se despliega cuando la shell muere, y la terminal se

@@ -87,9 +87,6 @@ export function SearchBar({
     if (event.key === 'Enter') {
       event.preventDefault()
       find({ previous: event.shiftKey })
-    } else if (event.key === 'Escape') {
-      event.preventDefault()
-      onClose()
     }
   }
 
@@ -102,7 +99,21 @@ export function SearchBar({
     : `${results.index + 1}/${results.count}`
 
   return (
-    <div className="ntx-search ntx-chrome" role="search" data-closing={closing}>
+    <div
+      className="ntx-search ntx-chrome"
+      role="search"
+      data-closing={closing}
+      // Los botones no le sacan el teclado al campo: después de un click en las
+      // flechas, Enter sigue buscando. Y Escape cierra desde cualquiera.
+      onMouseDown={(event) => {
+        if (event.target !== input.current) event.preventDefault()
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return
+        event.preventDefault()
+        onClose()
+      }}
+    >
       <Icon name="search" size={12} strokeWidth={1.8} />
       <input
         ref={input}

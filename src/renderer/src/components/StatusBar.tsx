@@ -72,6 +72,10 @@ export function StatusBar({
   const cpu = useRoll(stats.cpu)
   const mem = useRoll(stats.mem)
 
+  // Con la otra máquina caída no hay cpu ni mem que contar: los últimos que
+  // mandó quedaban ahí como si fueran de ahora.
+  const measured = active?.remote?.online ?? true
+
   // Lo último que se mostró de lo que se pliega: la rama, el contador y la
   // máquina se van CON su texto adentro. Si el texto se vaciara en el mismo
   // cuadro en que empieza a plegarse, el chip se cerraría vacío.
@@ -105,14 +109,26 @@ export function StatusBar({
         </span>
       </span>
 
-      <span className="ntx-status__item" style={{ ['--tone' as string]: palette.accent }}>
-        <b>cpu</b>
-        <span className="ntx-status__value ntx-status__gauge">{cpu}%</span>
+      <span
+        className="ntx-status__item ntx-status__fold ntx-status__stat"
+        data-show={measured}
+        style={{ ['--tone' as string]: palette.accent }}
+      >
+        <span className="ntx-status__fold-inner">
+          <b>cpu</b>
+          <span className="ntx-status__value ntx-status__gauge">{cpu}%</span>
+        </span>
       </span>
 
-      <span className="ntx-status__item" style={{ ['--tone' as string]: palette.alt }}>
-        <b>mem</b>
-        <span className="ntx-status__value ntx-status__gauge">{mem}%</span>
+      <span
+        className="ntx-status__item ntx-status__fold ntx-status__stat"
+        data-show={measured}
+        style={{ ['--tone' as string]: palette.alt }}
+      >
+        <span className="ntx-status__fold-inner">
+          <b>mem</b>
+          <span className="ntx-status__value ntx-status__gauge">{mem}%</span>
+        </span>
       </span>
 
       {/* Siempre montada: se despliega y se pliega con la rama, y cambiar de

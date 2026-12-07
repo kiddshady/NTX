@@ -829,7 +829,10 @@ body {
   background: var(--op-s2);
   box-shadow: var(--op-sheet);
 }
-.ntx-peer__dot { background: var(--op-text-4); }
+/* La que se cortó, apagada como la que se está buscando. base.css la pinta en
+   warn, que desde la 1.8.3 es blanco: parecía conectada. */
+.ntx-peer__dot,
+.ntx-peer[data-phase='offline'] .ntx-peer__dot { background: var(--op-text-4); }
 .ntx-peer[data-phase='online'] .ntx-peer__dot {
   background: var(--op-accent);
   box-shadow: 0 0 6px rgb(var(--op-accent-rgb) / .7);
