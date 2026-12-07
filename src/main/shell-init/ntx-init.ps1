@@ -94,8 +94,9 @@ function global:prompt {
         if ($loc -and $loc.Provider.Name -eq 'FileSystem') {
             # Los espacios van como %20: el parser corta la secuencia en el primer
             # espacio, así que un `C:\Program Files` sin escapar dejaría a NTX
-            # mostrando "C:\Program".
-            $uri = ($loc.ProviderPath -replace '\\', '/').Replace(' ', '%20')
+            # mostrando "C:\Program". El % va antes: NTX desescapa, y una carpeta
+            # "100%" no se podía leer.
+            $uri = ($loc.ProviderPath -replace '\\', '/').Replace('%', '%25').Replace(' ', '%20')
             # ESC ] 7 ; file:///<path> BEL
             [Console]::Write([char]27 + ']7;file:///' + $uri + [char]7)
         }

@@ -1,0 +1,2 @@
+# Los .sh viajan tal cual al instalador: con CRLF bash no los puede leer.
+*.sh text eol=lf

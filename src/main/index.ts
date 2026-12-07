@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, session, shell, Tray } from 'electron'
+import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, session, shell, Tray } from 'electron'
 import { createMainWindow } from './window.js'
 import { detectProfiles } from './profiles.js'
 import { PtyManager } from './pty.js'
@@ -90,11 +90,18 @@ if (!app.requestSingleInstanceLock()) {
     // de Electron, que es exactamente lo que son.
     if (app.isPackaged) app.setAppUserModelId('com.umbrovex.ntx')
 
+    // Sin el menú de fábrica de Electron. No se ve (la ventana no tiene marco),
+    // pero sus atajos andaban: Ctrl+Shift+R recargaba la ventana y se llevaba
+    // todas las shells, y con un modal abierto también Ctrl+R. Copiar y pegar no
+    // dependen de él. En dev queda, por la recarga y las devtools.
+    if (app.isPackaged) Menu.setApplicationMenu(null)
+
     hardenContentSecurityPolicy()
     profiles = detectProfiles()
     remoteConfig = loadRemoteConfig()
     registerIpc()
     mainWindow = createMainWindow({ hidden: startHidden })
+    recoverRenderer(mainWindow)
 
     peers = new Peers(
       remoteConfig,
@@ -162,6 +169,27 @@ if (!app.requestSingleInstanceLock()) {
     ptys.killAll()
     peers?.shutdown()
     host?.stop()
+  })
+}
+
+/**
+ * Si el renderer se cae, la ventana vuelve sola y remonta la escena; sin esto
+ * quedaba vacía hasta salir desde el tray. Y en toda recarga se cierran las
+ * shells que tenía: la ventana nueva abre las suyas, y las viejas seguían
+ * corriendo sin que nadie las viera.
+ */
+function recoverRenderer(win: BrowserWindow): void {
+  let lastCrash = 0
+  win.webContents.on('did-navigate', () => {
+    ptys.killAll()
+    peers?.killAll()
+  })
+  win.webContents.on('render-process-gone', (_event, { reason }) => {
+    if (quitting || reason === 'clean-exit') return
+    console.error(`[ntx] se cayó el renderer: ${reason}`)
+    // Dos seguidas es que no arranca: recargar sería un bucle.
+    if (Date.now() - lastCrash > 10_000) win.webContents.reload()
+    lastCrash = Date.now()
   })
 }
 
@@ -290,9 +318,12 @@ function registerIpc(): void {
       peers.reportCwd(paneId, cwd)
       return
     }
-    if (ptys.cwdOf(paneId) === cwd) return // mismo directorio: no rehacemos nada
+    // También en la misma carpeta: la rama pudo cambiar (git switch).
     ptys.setCwd(paneId, cwd)
-    void branchFor(cwd).then((branch) => toRenderer('pane:cwd', paneId, cwd, branch))
+    void branchFor(cwd).then((branch) => {
+      // Si mientras tanto se fue a otra carpeta, esta respuesta llega tarde.
+      if (ptys.cwdOf(paneId) === cwd) toRenderer('pane:cwd', paneId, cwd, branch)
+    })
   })
 
   // La escena entre arranques: el renderer la manda cuando cambia y la pide al

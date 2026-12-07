@@ -552,7 +552,11 @@ export function App(): JSX.Element {
           // En serie a propósito: el acento y el número de cada panel salen de
           // su posición, y spawns en paralelo llegarían en cualquier orden.
           // Sin foco cada uno: el que corresponde es el guardado, y va al final.
-          for (const pane of scene) await spawn(pane.profileId, pane.cwd, false)
+          // Una shell que no abre no se lleva a las demás: sin el catch la
+          // escena quedaba por la mitad y no se volvía a guardar.
+          for (const pane of scene) {
+            await spawn(pane.profileId, pane.cwd, false).catch((error) => console.error('[ntx]', error))
+          }
           setFocused(Math.max(0, Math.min(saved?.focused ?? 0, scene.length - 1)))
         }
         restored.current = true
@@ -608,7 +612,10 @@ export function App(): JSX.Element {
     () =>
       window.ntx.onCwd((paneId, cwd, branch) =>
         setPanes((previous) =>
-          previous.map((pane) => (pane.id === paneId ? { ...pane, cwd, branch } : pane))
+          // Llega en cada prompt: si no cambió nada, el mismo array y sin render.
+          previous.some((pane) => pane.id === paneId && (pane.cwd !== cwd || pane.branch !== branch))
+            ? previous.map((pane) => (pane.id === paneId ? { ...pane, cwd, branch } : pane))
+            : previous
         )
       ),
     []

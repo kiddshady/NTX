@@ -85,7 +85,8 @@ export function shortPath(fullPath: string, maxSegments = 3, home = homeDir): st
 
   let path = fullPath.replace(/\//g, '\\')
   const base = home.replace(/[\\/]+$/, '')
-  if (base && path.toLowerCase().startsWith(base.toLowerCase())) {
+  // Con la barra puesta: C:\Users\francisco2 no es ~2.
+  if (base && `${path}\\`.toLowerCase().startsWith(`${base}\\`.toLowerCase())) {
     path = `~${path.slice(base.length)}`
   }
 

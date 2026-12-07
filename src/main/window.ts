@@ -4,10 +4,9 @@ import { BrowserWindow, screen, shell } from 'electron'
 /**
  * El color base de la app. Va acá Y en el CSS, y tienen que ser el mismo.
  *
- * Electron 40 usa este color para teñir el frame fantasma que el compositor de
+ * Desde Electron 40, este color tiñe el frame fantasma que el compositor de
  * Windows pinta al restaurar la ventana. En Electron 33 y anteriores ese frame se
- * pintaba blanco hardcodeado y NO había CSS que lo tapara: por eso la versión está
- * pineada en 40.10.2.
+ * pintaba blanco hardcodeado y NO había CSS que lo tapara.
  */
 // El --op-bg de Opal (oklch 14.5% 0 258): la única superficie opaca de la piel.
 export const BASE_COLOR = '#0a0a0a'
