@@ -1,37 +1,46 @@
-import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { readFile, stat } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
 
 /**
- * Resolvemos el branch con `git`, y lo cacheamos: el cwd llega en CADA render del
- * prompt, o sea varias veces por segundo si alguien deja el enter apretado. Sin
- * cache eso serían decenas de procesos por segundo.
+ * La rama de una carpeta, leída del .git y sin lanzar `git`.
+ *
+ * El cwd llega en CADA prompt. Hasta la 1.13.0 se corría `git rev-parse` con un
+ * cache, y sólo al cambiar de carpeta: un `git switch` parado en el mismo lugar
+ * dejaba la rama vieja en la barra. Leer un archivo es barato y siempre da la
+ * de ahora.
  */
-const cache = new Map<string, { branch: string | null; at: number }>()
-const TTL_MS = 2_000
-/** Una entrada por carpeta visitada: sin tope, una sesión de días la hace crecer
- *  sin fin. Al pasarlo se va la más vieja (un Map recuerda el orden). */
-const MAX_ENTRIES = 256
+export async function branchFor(cwd: string): Promise<string | null> {
+  if (!cwd) return null
+  try {
+    // Una ruta de WSL (/home/fran) no existe para Windows: sin esto, subir por
+    // ella terminaría mirando la raíz del disco de acá.
+    await stat(cwd)
+  } catch {
+    return null
+  }
+  for (let dir = resolve(cwd); ; dir = dirname(dir)) {
+    const head = await readHead(join(dir, '.git'))
+    if (head !== null) {
+      const branch = /^ref: refs\/heads\/(.+)$/.exec(head)?.[1]
+      // Parado en un commit suelto, 'HEAD': lo mismo que dice git.
+      return branch ?? 'HEAD'
+    }
+    if (dirname(dir) === dir) return null
+  }
+}
 
-export function branchFor(cwd: string): Promise<string | null> {
-  if (!cwd || !existsSync(cwd)) return Promise.resolve(null)
-
-  const hit = cache.get(cwd)
-  if (hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(hit.branch)
-
-  return new Promise((resolve) => {
-    execFile(
-      'git',
-      ['rev-parse', '--abbrev-ref', 'HEAD'],
-      { cwd, timeout: 1_500, windowsHide: true },
-      (err, stdout) => {
-        // Error = no es un repo, o no hay git en el PATH. Las dos son normales:
-        // se cachean igual para no reintentar en cada prompt.
-        const branch = err ? null : stdout.trim() || null
-        cache.delete(cwd)
-        cache.set(cwd, { branch, at: Date.now() })
-        if (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value!)
-        resolve(branch)
-      }
-    )
-  })
+/** El HEAD de un .git, que es una carpeta o, en un worktree o un submódulo, un
+ *  archivo que dice dónde está la carpeta. null si ahí no hay repo. */
+async function readHead(dotGit: string): Promise<string | null> {
+  try {
+    let gitDir = dotGit
+    if ((await stat(dotGit)).isFile()) {
+      const target = /^gitdir: (.+)$/m.exec(await readFile(dotGit, 'utf8'))?.[1]
+      if (!target) return null
+      gitDir = resolve(dirname(dotGit), target.trim())
+    }
+    return (await readFile(join(gitDir, 'HEAD'), 'utf8')).trim()
+  } catch {
+    return null
+  }
 }

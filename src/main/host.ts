@@ -469,13 +469,16 @@ export class Host {
         }
         case 'cwd': {
           const rec = session.panes.get(message.pane)
-          if (!rec || typeof message.cwd !== 'string' || rec.cwd === message.cwd) return
+          if (!rec || typeof message.cwd !== 'string') return
+          const moved = rec.cwd !== message.cwd
           rec.cwd = message.cwd
           this.ptys.setCwd(rec.id, message.cwd)
           const branch = await branchFor(message.cwd)
           // Si mientras git pensaba el panel ya se fue a otra carpeta, esta
           // respuesta llega tarde y no se manda.
           if (rec.cwd !== message.cwd) return
+          // Llega en cada prompt: en la misma carpeta sólo importa si cambió la rama.
+          if (!moved && rec.branch === branch) return
           rec.branch = branch
           this.send(session.ws, { t: 'cwd', pane: rec.id, cwd: message.cwd, branch })
           return

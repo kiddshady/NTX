@@ -127,6 +127,10 @@ interface Pending {
 
 class PeerLink {
   private ws: WebSocket | null = null
+  /** Si ESTE socket ya recibió su `ready`. La fase no alcanza: en un corte breve
+   *  sigue en online, y lo tipeado entre que el socket abre y llega el `ready`
+   *  salía antes que la cola del corte (las teclas cruzadas de orden). */
+  private ready = false
   phase: PeerPhase = 'connecting'
   message = ''
   private everReady = false
@@ -187,7 +191,7 @@ class PeerLink {
   // --- Salida -----------------------------------------------------------------
 
   private isReady(): boolean {
-    return this.ws !== null && this.ws.readyState === WebSocket.OPEN && this.online
+    return this.ws !== null && this.ws.readyState === WebSocket.OPEN && this.ready
   }
 
   private transmit(message: ClientMessage): void {
@@ -358,6 +362,8 @@ class PeerLink {
       if ('pane' in message && message.t !== 'kill' && !alive.has(message.pane)) continue
       this.transmit(message)
     }
+    // Recién acá lo nuevo puede salir directo: la cola ya va adelante.
+    this.ready = true
 
     // 4. Los perfiles del host, por si instalaron o sacaron una shell.
     this.request(
@@ -462,7 +468,9 @@ class PeerLink {
       perMessageDeflate: false
     })
     this.ws = socket
+    this.ready = false
     this.alive = true
+    let failure = ''
 
     socket.on('open', () => {
       socket.send(
@@ -493,12 +501,14 @@ class PeerLink {
       this.onMessage(raw.toString())
     })
     socket.on('error', (err) => {
-      // El close viene atrás; acá sólo se guarda el porqué.
-      if (socket === this.ws && !this.everReady) this.message = explain(err, this.config.address)
+      // El close viene atrás; acá sólo se guarda el porqué. No en `message`:
+      // setPhase lo vería igual al nuevo y no le avisaría a la ventana.
+      failure = explain(err, this.config.address)
     })
     socket.on('close', (code) => {
       if (socket !== this.ws) return
       this.ws = null
+      this.ready = false
       if (this.pingTimer) clearInterval(this.pingTimer)
       this.pingTimer = null
       if (this.stopped) return
@@ -517,7 +527,7 @@ class PeerLink {
         return
       }
 
-      const why = code === CLOSE.hostStopped ? `${this.config.name} stopped sharing.` : this.message
+      const why = code === CLOSE.hostStopped ? `${this.config.name} stopped sharing.` : (!this.everReady && failure) || this.message
       if (!this.everReady) {
         this.setPhase('connecting', why)
       } else if (!this.offlineTimer && this.online) {
@@ -649,8 +659,10 @@ export class Peers {
       id: alias.id,
       profileId: options.profileId,
       title: profile?.label ?? parsed.profileId,
-      // La carpeta real llega con la respuesta del host; mientras tanto, su home.
-      cwd: link.config.home,
+      // La carpeta real llega con la respuesta del host; mientras tanto, la
+      // pedida. Con el home, reabrir NTX con la otra máquina apagada pisaba la
+      // carpeta guardada en la escena.
+      cwd: options.cwd || link.config.home,
       branch: null,
       pid: 0,
       remote: link.paneInfo()
@@ -677,6 +689,11 @@ export class Peers {
     if (!alias) return
     this.index.delete(paneId)
     alias.link.kill(alias)
+  }
+
+  /** La ventana se recargó: ninguno de los paneles que tenía existe ya. */
+  killAll(): void {
+    for (const id of [...this.index.keys()]) this.kill(id)
   }
 
   // --- Emparejar y olvidar -----------------------------------------------------

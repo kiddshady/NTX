@@ -10,6 +10,7 @@
  * ni repita un carácter, que un panel pedido con el host apagado arranque
  * cuando el host vuelve, y que al despedirse el host suelte las shells.
  */
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -141,6 +142,51 @@ const after = output.get(pane.id) ?? ''
 check('nada se repitió al reconectar', after.split('hola-ntx-remoto').length - 1 === echoesBefore, `${echoesBefore} → ${after.split('hola-ntx-remoto').length - 1}`)
 check('lo de antes del corte sigue intacto', after.startsWith(before))
 
+// 3b. Tipear justo mientras reconecta -------------------------------------------
+
+// Con el socket nuevo ya abierto pero sin el `ready` del host, lo tipeado tiene
+// que esperar atrás de lo que quedó en cola durante el corte. Hasta la 1.13.0 se
+// mandaba ahí mismo y llegaba ANTES que la cola: las teclas cruzadas de orden.
+{
+  type Socket = { terminate(): void; on(event: 'open', fn: () => void): void }
+  const inner = link as unknown as { ws: Socket | null; open(): void }
+  // Enganchado en el mismo tick en que nace el socket: por loopback abre en
+  // milisegundos y esperarlo con un sondeo llega tarde.
+  const open = inner.open.bind(inner)
+  let typed = false
+  inner.open = () => {
+    open()
+    inner.ws?.on('open', () => {
+      if (!typed) peers.write(pane.id, '-2\r')
+      typed = true
+    })
+  }
+  inner.ws?.terminate()
+  peers.write(pane.id, 'echo orden-1')
+  await until(() => typed)
+  check(
+    'lo tipeado mientras reconecta llega en orden',
+    await until(() => (output.get(pane.id) ?? '').includes('orden-1-2\r\n'), 6_000),
+    JSON.stringify((output.get(pane.id) ?? '').slice(-200))
+  )
+  peers.write(pane.id, '\r')
+}
+
+// 3c. La rama cambia sin cambiar de carpeta -------------------------------------
+
+{
+  const repo = mkdtempSync(join(tmpdir(), 'ntx-rama-'))
+  const git = (...args: string[]): void => void execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: repo, stdio: 'ignore' })
+  git('init', '-b', 'una')
+  git('commit', '--allow-empty', '-m', 'x')
+  peers.reportCwd(pane.id, repo)
+  check('el host resuelve la rama', await until(() => cwds.get(pane.id)?.branch === 'una', 5_000), JSON.stringify(cwds.get(pane.id)))
+  git('switch', '-c', 'otra')
+  // El prompt siguiente avisa la MISMA carpeta.
+  peers.reportCwd(pane.id, repo)
+  check('un git switch en la misma carpeta se ve', await until(() => cwds.get(pane.id)?.branch === 'otra', 5_000), JSON.stringify(cwds.get(pane.id)))
+}
+
 // 4. Cerrar un panel ----------------------------------------------------------
 
 const sessions = (): Map<string, { panes: Map<string, unknown> }> =>
@@ -158,6 +204,9 @@ host.stop()
 check('el cliente nota que el host se fue', await until(() => peerStates[0]?.phase !== 'online', 5_000), JSON.stringify(peerStates))
 const waiting = peers.spawn({ profileId: remoteProfile, cols: 80, rows: 24 })
 peers.write(waiting.id, 'echo tipeado-sin-host\r')
+const remembered = peers.spawn({ profileId: remoteProfile, cols: 80, rows: 24, cwd: 'C:/Windows' })
+check('un panel que espera recuerda su carpeta', remembered.cwd === 'C:/Windows', remembered.cwd)
+peers.kill(remembered.id)
 check('el panel existe aunque el host no', waiting.id.length > 0 && online.get(waiting.id) !== true)
 await sleep(500)
 host = startHost()
@@ -170,6 +219,23 @@ check('y su panel ve la máquina presente, no offline', online.get(doomed.id) ==
 
 peers.shutdown()
 check('al despedirse, el host suelta la sesión ya', await until(() => sessions().size === 0, 3_000))
+
+// 6b. Nadie escucha ------------------------------------------------------------
+
+// El motivo tiene que llegar a Machines: hasta la 1.13.0 se guardaba sin avisar
+// y la máquina quedaba en «Looking for it», sin decir por qué.
+{
+  let states: PeerState[] = []
+  const lost = new Peers(
+    { host: config.host, peers: [{ ...config.peers[0]!, address: `127.0.0.1:${PORT + 1}` }] },
+    () => {},
+    { data: () => {}, exit: () => {}, cwd: () => {}, info: () => {}, stats: () => {}, peers: (s) => (states = s), profiles: () => {} },
+    'test'
+  )
+  lost.start()
+  check('si nadie escucha, dice por qué', await until(() => /Nothing is listening/.test(states[0]?.message ?? ''), 5_000), JSON.stringify(states))
+  lost.shutdown()
+}
 
 // 7. Un token que el host no conoce --------------------------------------------
 
