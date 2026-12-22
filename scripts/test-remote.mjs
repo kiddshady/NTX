@@ -2,8 +2,8 @@
  * Arma y corre los tests de test/: remote.test.ts (host y cliente por LAN),
  * autostart.test.ts (el arranque con Windows al compartir), ventana.test.ts
  * (que la ventana entre en el área útil), otra-maquina.test.ts (qué shell abren
- * Ctrl+Shift+M y Ctrl+Shift+T) y mouse-link.test.ts (el Ctrl+click que no
- * abre dos veces).
+ * Ctrl+Shift+M y Ctrl+Shift+T), mouse-link.test.ts (el Ctrl+click que no
+ * abre dos veces) y conpty-reflow.test.ts (la fila del cursor al ensanchar).
  *
  *   npm test
  *
@@ -24,7 +24,7 @@ mkdirSync(OUT, { recursive: true })
 const electron = createRequire(import.meta.url)('electron')
 
 let failed = false
-for (const name of ['remote', 'autostart', 'ventana', 'otra-maquina', 'mouse-link']) {
+for (const name of ['remote', 'autostart', 'ventana', 'otra-maquina', 'mouse-link', 'conpty-reflow']) {
   await build({
     entryPoints: [join(ROOT, 'test', `${name}.test.ts`)],
     outfile: join(OUT, `${name}.test.mjs`),

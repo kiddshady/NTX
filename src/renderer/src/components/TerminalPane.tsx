@@ -10,6 +10,7 @@ import { Swap } from './Swap'
 import { attachPane } from '../lib/ptyBus'
 import { mixHex, xtermTheme, type Palette } from '../term/themes'
 import { lowerCellBackgrounds } from '../term/cellBackgrounds'
+import { followConpty } from '../term/conptyReflow'
 import { TERMINAL_FONTS, boldWeight, type TerminalFont } from '../term/fonts'
 import { reducedMotion, ease, easeBoth } from '../lib/motion'
 import { withoutCtrlClick } from '../lib/mouseLink'
@@ -224,6 +225,7 @@ export function TerminalPane({
     terminal.unicode.activeVersion = '11'
 
     terminal.open(element)
+    followConpty(terminal)
     const stopCellBackgrounds = lowerCellBackgrounds(terminal)
 
     // OSC 7: el shell nos dice en qué directorio está parado en cada prompt.
